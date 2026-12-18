@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PassForge Lab — Analyse de Mots de Passe, Chiffrement & Simulation</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: '#070b14',
+            panel: '#0d1424',
+            panelLight: '#131d33',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #070b14;
+      color: #e2e8f0;
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(20, 184, 166, 0.12), transparent 35%),
+        radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.08), transparent 40%),
+        radial-gradient(circle at 50% 95%, rgba(56, 189, 248, 0.07), transparent 45%);
+      min-height: 100vh;
+    }
+    .glass {
+      background: rgba(13, 20, 36, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .glass-subtle {
+      background: rgba(19, 29, 51, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .mono-output {
+      font-family: 'JetBrains Mono', monospace;
+      word-break: break-all;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #070b14; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334155; }
+  </style>
+</head>
+<body class="antialiased selection:bg-teal-500/30 selection:text-teal-200">
+  <!-- Barre de notification non bloquante (remplace alert()) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden transition-all duration-300">
+    <div class="glass flex items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium text-teal-200 shadow-xl border-teal-500/40">
+      <span class="h-2 w-2 rounded-full bg-teal-400"></span>
+      <span id="toast-text">Copié !</span>
+    </div>
+  </div>
+
+  <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <!-- En-tête -->
+    <header class="glass mb-6 rounded-2xl p-5 sm:p-6 shadow-2xl">
+      <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div class="flex items-start gap-3.5">
+          <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400/20 to-emerald-500/20 border border-teal-400/30 text-teal-300">
+            <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">PassForge Lab</h1>
+              <span class="rounded-full bg-teal-500/15 border border-teal-400/30 px-2.5 py-0.5 text-xs font-semibold text-teal-300">100% Client-Side</span>
+              <span class="rounded-full bg-slate-800 border border-slate-700 px-2.5 py-0.5 text-xs font-medium text-slate-300">Réalisé avec Gemini</span>
+            </div>
+            <p class="mt-1 text-sm text-slate-400">
+              Laboratoire interactif d’analyse de robustesse (8–24 caractères), chiffrement Web Crypto API et simulation éducative de décryptage.
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-slate-400 glass-subtle rounded-xl px-3.5 py-2.5">
+          <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span>Aucun envoi réseau • Traitement local</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Grille principale -->
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <!-- Colonne gauche : Saisie + Analyse de puissance -->
+      <section class="space-y-6 lg:col-span-5">
+        <!-- Carte 1 : Saisie & Validation -->
+        <div class="glass rounded-2xl p-5 sm:p-6 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <label for="password-input" class="text-sm font-semibold text-slate-100">
+              Mot de passe à tester
+            </label>
+            <span id="length-counter" class="font-mono text-xs font-semibold rounded-lg px-2.5 py-1 bg-slate-800 text-slate-300 border border-slate-700">
+              0 / 24
+            </span>
+          </div>
+
+          <div class="relative flex items-center">
+            <input
+              id="password-input"
+              type="password"
+              minlength="8"
+              maxlength="24"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Ex. : K9#mP2$vL8@qR4!z"
+              class="w-full rounded-xl bg-slate-950/80 border border-slate-700/80 px-4 py-3.5 pr-24 font-mono text-sm text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20 transition"
+            />
+            <div class="absolute right-2 flex items-center gap-1">
+              <button
+                id="toggle-visibility"
+                type="button"
+                title="Afficher / masquer"
+                class="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+              >
+                <svg id="eye-icon" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+              </button>
+              <button
+                id="clear-btn"
+                type="button"
+                title="Effacer"
+                class="rounded-lg p-2 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 transition"
+              >
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Message de validation en temps réel -->
+          <div id="validation-msg" class="mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium border bg-slate-900/70 border-slate-800 text-slate-300">
+            Saisissez entre <strong>8 et 24 caractères</strong> (tous types confondus) pour lancer l’analyse complète.
+          </div>
+
+          <!-- Actions rapides -->
+          <div class="mt-4 flex flex-wrap gap-2.5">
+            <button
+              id="generate-btn"
+              type="button"
+              class="flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-teal-500/20 hover:brightness-110 active:scale-[0.99] transition"
+            >
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              Générer un mot de passe fort
+            </button>
+            <button
+              id="copy-pwd-btn"
+              type="button"
+              class="rounded-xl glass-subtle px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-teal-400/40 hover:text-teal-200 transition"
+            >
+              Copier
+            </button>
+          </div>
+
+          <!-- Checklist des critères -->
+          <div class="mt-5 space-y-2">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Critères de robustesse</h2>
+            <ul id="criteria-list" class="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+              <li data-crit="length" class="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-slate-400 border border-slate-800/80">
+                <span class="crit-dot h-2 w-2 rounded-full bg-slate-600"></span>
+                <span>Longueur 8–24 car.</span>
+              </li>
+              <li data-crit="upper" class="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-slate-400 border border-slate-800/80">
+                <span class="crit-dot h-2 w-2 rounded-full bg-slate-600"></span>
+                <span>Majuscules (A–Z)</span>
+              </li>
+              <li data-crit="lower" class="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-slate-400 border border-slate-800/80">
+                <span class="crit-dot h-2 w-2 rounded-full bg-slate-600"></span>
+                <span>Minuscules (a–z)</span>
+              </li>
+              <li data-crit="digit" class="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-slate-400 border border-slate-800/80">
+                <span class="crit-dot h-2 w-2 rounded-full bg-slate-600"></span>
+                <span>Chiffres (0–9)</span>
+              </li>
+              <li data-crit="symbol" class="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-slate-400 border border-slate-800/80">
+                <span class="crit-dot h-2 w-2 rounded-full bg-slate-600"></span>
+                <span>Caractères spéciaux</span>
+              </li>
+              <li data-crit="patterns" class="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-slate-400 border border-slate-800/80">
+                <span class="crit-dot h-2 w-2 rounded-full bg-slate-600"></span>
+                <span>Sans motifs évidents</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Carte 2 : Analyseur de puissance -->
+        <div class="glass rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-white">Analyseur de puissance</h2>
+              <p class="text-xs text-slate-400">Score, entropie réelle et estimation de résistance</p>
+            </div>
+            <span id="strength-badge" class="rounded-full px-3 py-1 text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">
+              En attente
+            </span>
+          </div>
+
+          <!-- Jauge -->
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="text-slate-400">Score global</span>
+              <span id="score-value" class="font-mono font-bold text-white">0 / 100</span>
+            </div>
+            <div class="h-3 w-full overflow-hidden rounded-full bg-slate-900 border border-slate-800">
+              <div id="strength-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400 transition-all duration-300"></div>
+            </div>
+          </div>
+
+          <!-- Métriques -->
+          <div class="grid grid-cols-2 gap-3">
+            <div class="glass-subtle rounded-xl p-3.5">
+              <div class="text-[11px] uppercase tracking-wider text-slate-400">Entropie estimée</div>
+              <div id="entropy-value" class="mt-1 font-mono text-xl font-bold text-teal-300">0 bits</div>
+              <div id="charset-value" class="mt-0.5 text-[11px] text-slate-500">Alphabet : 0 car.</div>
+            </div>
+            <div class="glass-subtle rounded-xl p-3.5">
+              <div class="text-[11px] uppercase tracking-wider text-slate-400">Combinaisons</div>
+              <div id="combos-value" class="mt-1 font-mono text-xl font-bold text-slate-100">0</div>
+              <div id="pattern-value" class="mt-0.5 text-[11px] text-slate-500">Masque : —</div>
+            </div>
+          </div>
+
+          <!-- Temps de cassage estimés -->
+          <div class="space-y-2.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Temps estimé de force brute</h3>
+            <div class="space-y-2 text-xs">
+              <div class="flex items-center justify-between rounded-xl bg-slate-900/70 px-3.5 py-2.5 border border-slate-800/80">
+                <div>
+                  <span class="font-medium text-slate-200">En ligne (limité)</span>
+                  <span class="block text-[11px] text-slate-500">~100 essais / sec</span>
+                </div>
+                <span id="crack-online" class="font-mono font-semibold text-amber-300">—</span>
+              </div>
+              <div class="flex items-center justify-between rounded-xl bg-slate-900/70 px-3.5 py-2.5 border border-slate-800/80">
+                <div>
+                  <span class="font-medium text-slate-200">Hors ligne (GPU rapide)</span>
+                  <span class="block text-[11px] text-slate-500">~10 milliards essais / sec</span>
+                </div>
+                <span id="crack-gpu" class="font-mono font-semibold text-teal-300">—</span>
+              </div>
+              <div class="flex items-center justify-between rounded-xl bg-slate-900/70 px-3.5 py-2.5 border border-slate-800/80">
+                <div>
+                  <span class="font-medium text-slate-200">Cluster / Supercalculateur</span>
+                  <span class="block text-[11px] text-slate-500">~1 000 milliards essais / sec</span>
+                </div>
+                <span id="crack-super" class="font-mono font-semibold text-emerald-300">—</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Colonne droite : Chiffrement / Hachage + Tentative de décryptage -->
+      <section class="space-y-6 lg:col-span-7">
+        <!-- Carte 3 : Laboratoire de Chiffrement & Hachage -->
+        <div class="glass rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="text-lg font-bold text-white">Laboratoire de Chiffrement &amp; Hachage</h2>
+              <p class="text-xs text-slate-400">Implémentations réelles côté client (Web Crypto API &amp; algorithmes éducatifs)</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <label for="passphrase-input" class="text-xs text-slate-400 shrink-0">Clé AES :</label>
+              <input
+                id="passphrase-input"
+                type="text"
+                value="CleSecrete-PassForge-2026"
+                class="w-48 rounded-lg bg-slate-950/80 border border-slate-700 px-2.5 py-1.5 font-mono text-xs text-teal-200 focus:border-teal-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <!-- AES-256-GCM (réversible avec clé) -->
+          <div class="glass-subtle rounded-xl p-4 space-y-3 border-teal-500/25">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[11px] font-bold text-emerald-300">Réversible (Authentifié)</span>
+                <h3 class="text-sm font-bold text-white">AES-256-GCM + PBKDF2-SHA256</h3>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="decrypt-aes-btn" type="button" class="rounded-lg bg-teal-500/20 border border-teal-400/40 px-3 py-1 text-xs font-semibold text-teal-200 hover:bg-teal-500/30 transition">
+                  Déchiffrer AES
+                </button>
+                <button data-copy="aes-output" type="button" class="copy-btn rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-white transition">
+                  Copier
+                </button>
+              </div>
+            </div>
+            <div id="aes-output" class="mono-output rounded-lg bg-slate-950/90 p-3 text-xs text-emerald-200 border border-slate-800 min-h-[48px]">
+              En attente d’un mot de passe valide (8–24 car.)...
+            </div>
+            <div id="aes-decrypted-box" class="hidden rounded-lg bg-teal-950/50 border border-teal-500/30 px-3 py-2 text-xs text-teal-200">
+              Texte déchiffré : <span id="aes-decrypted-value" class="font-mono font-semibold"></span>
+            </div>
+          </div>
+
+          <!-- Haches cryptographiques irréversibles -->
+          <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            <div class="glass-subtle rounded-xl p-4 space-y-2">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Irréversible (SHA-2)</span>
+                  <h3 class="text-sm font-bold text-white">SHA-256</h3>
+                </div>
+                <button data-copy="sha256-output" type="button" class="copy-btn rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-white transition">Copier</button>
+              </div>
+              <div id="sha256-output" class="mono-output rounded-lg bg-slate-950/90 p-2.5 text-[11px] text-sky-200 border border-slate-800 min-h-[54px]">—</div>
+            </div>
+
+            <div class="glass-subtle rounded-xl p-4 space-y-2">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Irréversible (SHA-2)</span>
+                  <h3 class="text-sm font-bold text-white">SHA-512</h3>
+                </div>
+                <button data-copy="sha512-output" type="button" class="copy-btn rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-white transition">Copier</button>
+              </div>
+              <div id="sha512-output" class="mono-output rounded-lg bg-slate-950/90 p-2.5 text-[11px] text-sky-200 border border-slate-800 min-h-[54px]">—</div>
+            </div>
+          </div>
+
+          <!-- Simulation éducative Argon2id / bcrypt -->
+          <div class="glass-subtle rounded-xl p-4 space-y-2 border-amber-500/20">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="rounded-md bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 text-[10px] font-bold text-amber-300">Simulation KDF éducative</span>
+                <h3 class="inline-block ml-1.5 text-sm font-bold text-white">Argon2id / bcrypt-style (PBKDF2 salé)</h3>
+              </div>
+              <button data-copy="kdf-output" type="button" class="copy-btn rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-white transition">Copier</button>
+            </div>
+            <div id="kdf-output" class="mono-output rounded-lg bg-slate-950/90 p-2.5 text-[11px] text-amber-200 border border-slate-800 min-h-[44px]">—</div>
+            <p class="text-[11px] text-slate-400">
+              Note : le navigateur ne fournit pas Argon2id natif sans WASM ; cette ligne affiche une dérivation PBKDF2-SHA256 salée formatée à titre pédagogique (distincte d’un vrai Argon2id natif).
+            </p>
+          </div>
+
+          <!-- Encodages classiques (NON sécurisés) -->
+          <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            <div class="glass-subtle rounded-xl p-4 space-y-2 border-rose-500/20">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-rose-300">Encodage (PAS un chiffrement)</span>
+                  <h3 class="text-sm font-bold text-white">Base64</h3>
+                </div>
+                <button data-copy="b64-output" type="button" class="copy-btn rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-white transition">Copier</button>
+              </div>
+              <div id="b64-output" class="mono-output rounded-lg bg-slate-950/90 p-2.5 text-[11px] text-slate-300 border border-slate-800 min-h-[44px]">—</div>
+            </div>
+
+            <div class="glass-subtle rounded-xl p-4 space-y-2 border-rose-500/20">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-rose-300">Jouet (PAS sécurisé)</span>
+                  <h3 class="text-sm font-bold text-white">XOR (clé répétée)</h3>
+                </div>
+                <button data-copy="xor-output" type="button" class="copy-btn rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-white transition">Copier</button>
+              </div>
+              <div id="xor-output" class="mono-output rounded-lg bg-slate-950/90 p-2.5 text-[11px] text-slate-300 border border-slate-800 min-h-[44px]">—</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Carte 4 : Tentative de Décryptage (Simulation éducative) -->
+        <div class="glass rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">Tentative de Décryptage (Simulation)</h2>
+              <p class="text-xs text-slate-400">Audit heuristique, dictionnaire/leetspeak et vérification honnête des limites cryptographiques</p>
+            </div>
+            <button
+              id="run-sim-btn"
+              type="button"
+              class="rounded-xl bg-slate-800 border border-teal-400/40 px-4 py-2 text-xs font-semibold text-teal-200 hover:bg-teal-500/20 transition"
+            >
+              Lancer la simulation
+            </button>
+          </div>
+
+          <div class="rounded-xl bg-amber-500/10 border border-amber-400/30 p-3.5 text-xs text-amber-100 leading-relaxed">
+            <strong>Vérité cryptographique :</strong> Aucune IA (ni Gemini, ni un autre modèle) ne peut « décrypter » un hash <strong>SHA-256 / SHA-512</strong> ou <strong>Argon2id / bcrypt</strong> pour retrouver le mot de passe exact, ni casser <strong>AES-256-GCM</strong> sans la clé. Les haches détruisent l’information (fonction à sens unique). Seuls des tests de dictionnaire, motifs ou force brute (impraticables sur un mot de passe complexe long) peuvent parfois deviner une saisie faible.
+          </div>
+
+          <!-- Barre de progression de simulation bornée -->
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <span id="sim-status" class="text-slate-300">Simulation prête (aucun cassage réel).</span>
+              <span id="sim-percent" class="font-mono text-teal-300">0%</span>
+            </div>
+            <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-900 border border-slate-800">
+              <div id="sim-bar" class="h-full w-0 rounded-full bg-teal-400 transition-all duration-200"></div>
+            </div>
+          </div>
+
+          <!-- Résultats heuristiques -->
+          <div id="sim-results" class="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+            <div class="glass-subtle rounded-xl p-3.5">
+              <div class="text-slate-400">Dictionnaire &amp; Leetspeak</div>
+              <div id="sim-dict" class="mt-1 font-semibold text-slate-100">—</div>
+            </div>
+            <div class="glass-subtle rounded-xl p-3.5">
+              <div class="text-slate-400">Structure détectée</div>
+              <div id="sim-mask" class="mt-1 font-mono font-semibold text-teal-300">—</div>
+            </div>
+            <div class="glass-subtle rounded-xl p-3.5">
+              <div class="text-slate-400">Verdict simulation</div>
+              <div id="sim-verdict" class="mt-1 font-semibold text-emerald-300">—</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px] text-slate-400">
+            <span>Méthodologie : simulation déterministe/heuristique locale (pas d’IA externe de cassage).</span>
+            <span class="rounded-md bg-slate-900 px-2 py-1 text-slate-300 border border-slate-800">Outil IA : Gemini</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Utilitaires UI & Cryptographie Web Crypto API
+    // =========================================================================
+    const pwdInput = document.getElementById('password-input');
+    const passphraseInput = document.getElementById('passphrase-input');
+    const lengthCounter = document.getElementById('length-counter');
+    const validationMsg = document.getElementById('validation-msg');
+    const toast = document.getElementById('toast');
+    const toastText = document.getElementById('toast-text');
+
+    let lastAesPayload = null; // Stocke { salt, iv, ciphertext } pour le déchiffrement démo
+
+    function showToast(message) {
+      toastText.textContent = message;
+      toast.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toast.classList.add('hidden'), 2200);
+    }
+
+    function bytesToHex(buf) {
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+
+    function bytesToBase64(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    // Dérivation de clé PBKDF2-SHA256 pour AES-256-GCM
+    async function deriveAesKey(passphrase, saltBytes, iterations = 150000) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(passphrase),
+        'PBKDF2',
+        false,
+        ['deriveKey']
+      );
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    async function encryptAesGcm(plaintext, passphrase) {
+      const enc = new TextEncoder();
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(passphrase, salt);
+      const cipherBuf = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        enc.encode(plaintext)
+      );
+      const payload = {
+        v: 1,
+        alg: 'AES-256-GCM',
+        kdf: 'PBKDF2-SHA256',
+        salt: bytesToBase64(salt),
+        iv: bytesToBase64(iv),
+        ct: bytesToBase64(cipherBuf),
+      };
+      lastAesPayload = payload;
+      return JSON.stringify(payload);
+    }
+
+    async function decryptAesGcm(payload, passphrase) {
+      const dec = new TextDecoder();
+      const salt = base64ToBytes(payload.salt);
+      const iv = base64ToBytes(payload.iv);
+      const ct = base64ToBytes(payload.ct);
+      const key = await deriveAesKey(passphrase, salt);
+      const plainBuf = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        ct
+      );
+      return dec.decode(plainBuf);
+    }
+
+    async function digestHex(algo, text) {
+      const enc = new TextEncoder();
+      const buf = await crypto.subtle.digest(algo, enc.encode(text));
+      return bytesToHex(buf);
+    }
+
+    async function simulatedKdfHash(text) {
+      const enc = new TextEncoder();
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const baseKey = await crypto.subtle.importKey('raw', enc.encode(text), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+        baseKey,
+        256
+      );
+      return `$argon2id-sim$v=19$m=65536,t=3,p=4$${bytesToBase64(salt)}$${bytesToHex(bits)}`;
+    }
+
+    function xorHex(text, key) {
+      const enc = new TextEncoder();
+      const data = enc.encode(text);
+      const k = enc.encode(key || 'key');
+      const out = new Uint8Array(data.length);
+      for (let i = 0; i < data.length; i++) out[i] = data[i] ^ k[i % k.length];
+      return bytesToHex(out);
+    }
+
+    // =========================================================================
+    // Analyse de robustesse & Entropie
+    // =========================================================================
+    const COMMON_WORDS = [
+      'password', 'admin', 'qwerty', 'azerty', 'welcome', 'letmein', 'iloveyou',
+      'motdepasse', 'soleil', 'dragon', 'monkey', 'shadow', 'master', '123456', 'abcdef'
+    ];
+
+    function normalizeLeet(str) {
+      return str
+        .toLowerCase()
+        .replace(/[@4]/g, 'a')
+        .replace(/[3]/g, 'e')
+        .replace(/[1!i]/g, 'i')
+        .replace(/[0]/g, 'o')
+        .replace(/[$5]/g, 's')
+        .replace(/[7]/g, 't');
+    }
+
+    function formatDuration(seconds) {
+      if (!isFinite(seconds) || seconds <= 0) return 'Instantané';
+      if (seconds < 1) return '< 1 seconde';
+      if (seconds < 60) return `${Math.round(seconds)} sec`;
+      const minutes = seconds / 60;
+      if (minutes < 60) return `${Math.round(minutes)} min`;
+      const hours = minutes / 60;
+      if (hours < 24) return `${Math.round(hours)} h`;
+      const days = hours / 24;
+      if (days < 365.25) return `${Math.round(days)} jours`;
+      const years = days / 365.25;
+      if (years < 1e6) return `${years.toFixed(1)} ans`;
+      if (years < 1e9) return `${(years / 1e6).toFixed(1)} millions d’années`;
+      if (years < 1e12) return `${(years / 1e9).toFixed(1)} milliards d’années`;
+      return `> 10¹² ans (cosmique)`;
+    }
+
+    function analyzePassword(pwd) {
+      const len = pwd.length;
+      const hasUpper = /[A-Z]/.test(pwd);
+      const hasLower = /[a-z]/.test(pwd);
+      const hasDigit = /[0-9]/.test(pwd);
+      const hasSymbol = /[^A-Za-z0-9]/.test(pwd);
+      const hasRepeat = /(.)\1{2,}/.test(pwd) || /(0123|1234|abcd|qwerty|azerty)/i.test(pwd);
+      const normalized = normalizeLeet(pwd);
+      const hasCommon = COMMON_WORDS.some((w) => normalized.includes(w));
+      const noObviousPatterns = len > 0 && !hasRepeat && !hasCommon;
+
+      let charset = 0;
+      if (hasLower) charset += 26;
+      if (hasUpper) charset += 26;
+      if (hasDigit) charset += 10;
+      if (hasSymbol) charset += 32;
+
+      const entropyBits = len > 0 && charset > 0 ? len * Math.log2(charset) : 0;
+
+      // Score 0-100
+      let score = 0;
+      if (len >= 8) score += Math.min(35, (len - 7) * 4.5);
+      if (hasUpper) score += 12;
+      if (hasLower) score += 12;
+      if (hasDigit) score += 13;
+      if (hasSymbol) score += 18;
+      if (noObviousPatterns) score += 10;
+      if (hasCommon) score -= 25;
+      if (hasRepeat) score -= 15;
+      score = Math.max(0, Math.min(100, Math.round(score)));
+
+      const log10Combos = len > 0 && charset > 0 ? len * Math.log10(charset) : 0;
+      const combosLabel = len === 0
+        ? '0'
+        : log10Combos < 12
+          ? Math.pow(charset, len).toLocaleString('fr-FR')
+          : `10^${log10Combos.toFixed(1)}`;
+
+      // Estimation moyenne = (charset^len) / 2 / rate
+      const avgGuessesLog10 = log10Combos - Math.log10(2);
+      const secOnline = avgGuessesLog10 > 2 ? Math.pow(10, avgGuessesLog10 - 2) : 0;
+      const secGpu = avgGuessesLog10 > 10 ? Math.pow(10, avgGuessesLog10 - 10) : 0;
+      const secSuper = avgGuessesLog10 > 12 ? Math.pow(10, avgGuessesLog10 - 12) : 0;
+
+      const mask = pwd
+        .split('')
+        .map((ch) => {
+          if (/[A-Z]/.test(ch)) return 'L';
+          if (/[a-z]/.test(ch)) return 'l';
+          if (/[0-9]/.test(ch)) return 'd';
+          return 's';
+        })
+        .join('');
+
+      return {
+        len,
+        validLength: len >= 8 && len <= 24,
+        hasUpper,
+        hasLower,
+        hasDigit,
+        hasSymbol,
+        noObviousPatterns,
+        hasCommon,
+        hasRepeat,
+        charset,
+        entropyBits,
+        score,
+        combosLabel,
+        secOnline,
+        secGpu,
+        secSuper,
+        mask,
+      };
+    }
+
+    function updateCriteriaUI(info) {
+      const map = {
+        length: info.validLength,
+        upper: info.hasUpper,
+        lower: info.hasLower,
+        digit: info.hasDigit,
+        symbol: info.hasSymbol,
+        patterns: info.noObviousPatterns,
+      };
+      document.querySelectorAll('#criteria-list li').forEach((li) => {
+        const key = li.getAttribute('data-crit');
+        const ok = Boolean(map[key]);
+        const dot = li.querySelector('.crit-dot');
+        if (ok) {
+          li.className = 'flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-emerald-200 border border-emerald-500/30';
+          dot.className = 'crit-dot h-2 w-2 rounded-full bg-emerald-400';
+        } else {
+          li.className = 'flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-slate-400 border border-slate-800/80';
+          dot.className = 'crit-dot h-2 w-2 rounded-full bg-slate-600';
+        }
+      });
+    }
+
+    async function refreshAll() {
+      const pwd = pwdInput.value;
+      const info = analyzePassword(pwd);
+
+      lengthCounter.textContent = `${info.len} / 24`;
+      if (info.len === 0) {
+        validationMsg.className = 'mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium border bg-slate-900/70 border-slate-800 text-slate-300';
+        validationMsg.innerHTML = 'Saisissez entre <strong>8 et 24 caractères</strong> (tous types confondus) pour lancer l’analyse complète.';
+      } else if (info.len < 8) {
+        validationMsg.className = 'mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium border bg-rose-500/10 border-rose-500/30 text-rose-200';
+        validationMsg.textContent = `Trop court : il manque ${8 - info.len} caractère(s) (minimum 8).`;
+      } else if (info.len > 24) {
+        validationMsg.className = 'mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium border bg-rose-500/10 border-rose-500/30 text-rose-200';
+        validationMsg.textContent = 'Trop long : maximum 24 caractères autorisés.';
+      } else {
+        validationMsg.className = 'mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium border bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+        validationMsg.textContent = `Longueur valide (${info.len} caractères). Analyse cryptographique active.`;
+      }
+
+      updateCriteriaUI(info);
+
+      // Jauge & score
+      document.getElementById('score-value').textContent = `${info.score} / 100`;
+      document.getElementById('strength-bar').style.width = `${info.score}%`;
+      const badge = document.getElementById('strength-badge');
+      if (info.len === 0) {
+        badge.textContent = 'En attente';
+        badge.className = 'rounded-full px-3 py-1 text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700';
+      } else if (info.score < 40) {
+        badge.textContent = 'Faible';
+        badge.className = 'rounded-full px-3 py-1 text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40';
+      } else if (info.score < 70) {
+        badge.textContent = 'Moyen';
+        badge.className = 'rounded-full px-3 py-1 text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+      } else if (info.score < 90) {
+        badge.textContent = 'Fort';
+        badge.className = 'rounded-full px-3 py-1 text-xs font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40';
+      } else {
+        badge.textContent = 'Forteresse';
+        badge.className = 'rounded-full px-3 py-1 text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+      }
+
+      document.getElementById('entropy-value').textContent = `${info.entropyBits.toFixed(1)} bits`;
+      document.getElementById('charset-value').textContent = `Alphabet : ${info.charset} car.`;
+      document.getElementById('combos-value').textContent = info.combosLabel;
+      document.getElementById('pattern-value').textContent = `Masque : ${info.mask || '—'}`;
+
+      document.getElementById('crack-online').textContent = info.len ? formatDuration(info.secOnline) : '—';
+      document.getElementById('crack-gpu').textContent = info.len ? formatDuration(info.secGpu) : '—';
+      document.getElementById('crack-super').textContent = info.len ? formatDuration(info.secSuper) : '—';
+
+      // Chiffrement & hachage si valide (8-24)
+      document.getElementById('aes-decrypted-box').classList.add('hidden');
+      if (!info.validLength) {
+        lastAesPayload = null;
+        document.getElementById('aes-output').textContent = 'Saisissez entre 8 et 24 caractères pour chiffrer en AES-256-GCM.';
+        document.getElementById('sha256-output').textContent = '—';
+        document.getElementById('sha512-output').textContent = '—';
+        document.getElementById('kdf-output').textContent = '—';
+        document.getElementById('b64-output').textContent = '—';
+        document.getElementById('xor-output').textContent = '—';
+        return;
+      }
+
+      try {
+        const keyPhrase = passphraseInput.value || 'CleSecrete-PassForge-2026';
+        const [aesStr, sha256, sha512, kdfSim] = await Promise.all([
+          encryptAesGcm(pwd, keyPhrase),
+          digestHex('SHA-256', pwd),
+          digestHex('SHA-512', pwd),
+          simulatedKdfHash(pwd),
+        ]);
+        document.getElementById('aes-output').textContent = aesStr;
+        document.getElementById('sha256-output').textContent = sha256;
+        document.getElementById('sha512-output').textContent = sha512;
+        document.getElementById('kdf-output').textContent = kdfSim;
+        document.getElementById('b64-output').textContent = bytesToBase64(new TextEncoder().encode(pwd));
+        document.getElementById('xor-output').textContent = xorHex(pwd, keyPhrase);
+      } catch (err) {
+        showToast('Erreur Web Crypto : ' + err.message);
+      }
+    }
+
+    // Générateur fort aléatoire (16 caractères)
+    function generateStrongPassword() {
+      const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const lower = 'abcdefghijkmnopqrstuvwxyz';
+      const digits = '23456789';
+      const symbols = '!@#$%^&*_-+=';
+      const all = upper + lower + digits + symbols;
+      const length = 16;
+
+      const randIdx = (max) => {
+        const arr = new Uint32Array(1);
+        crypto.getRandomValues(arr);
+        return arr[0] % max;
+      };
+
+      const chars = [
+        upper[randIdx(upper.length)],
+        lower[randIdx(lower.length)],
+        digits[randIdx(digits.length)],
+        symbols[randIdx(symbols.length)],
+      ];
+      while (chars.length < length) {
+        chars.push(all[randIdx(all.length)]);
+      }
+      // Fisher-Yates
+      for (let i = chars.length - 1; i > 0; i--) {
+        const j = randIdx(i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+      }
+      pwdInput.value = chars.join('');
+      refreshAll();
+      showToast('Mot de passe fort généré (16 car.)');
+    }
+
+    // Simulation éducative bornée
+    function runSimulation() {
+      const pwd = pwdInput.value;
+      const info = analyzePassword(pwd);
+      const bar = document.getElementById('sim-bar');
+      const pct = document.getElementById('sim-percent');
+      const status = document.getElementById('sim-status');
+
+      if (!info.validLength) {
+        showToast('Saisissez un mot de passe de 8 à 24 caractères.');
+        return;
+      }
+
+      let progress = 0;
+      status.textContent = 'Vérification dictionnaire, leetspeak et motifs...';
+      clearInterval(runSimulation._timer);
+      runSimulation._timer = setInterval(() => {
+        progress += 20;
+        bar.style.width = `${progress}%`;
+        pct.textContent = `${progress}%`;
+        if (progress >= 100) {
+          clearInterval(runSimulation._timer);
+          status.textContent = 'Simulation terminée (aucun décryptage réel effectué).';
+
+          document.getElementById('sim-dict').textContent = info.hasCommon
+            ? 'Mot/leetspeak connu détecté'
+            : 'Aucun mot courant détecté';
+          document.getElementById('sim-dict').className = info.hasCommon
+            ? 'mt-1 font-semibold text-rose-300'
+            : 'mt-1 font-semibold text-emerald-300';
+
+          document.getElementById('sim-mask').textContent = info.mask;
+
+          const verdictEl = document.getElementById('sim-verdict');
+          if (info.entropyBits >= 80 && !info.hasCommon && !info.hasRepeat) {
+            verdictEl.textContent = 'Échec de la tentative (très résistant)';
+            verdictEl.className = 'mt-1 font-semibold text-emerald-300';
+          } else if (info.entropyBits >= 55 && !info.hasCommon) {
+            verdictEl.textContent = 'Résistant à court terme (à renforcer)';
+            verdictEl.className = 'mt-1 font-semibold text-teal-300';
+          } else {
+            verdictEl.textContent = 'Vulnérable aux heuristiques';
+            verdictEl.className = 'mt-1 font-semibold text-amber-300';
+          }
+        }
+      }, 90);
+    }
+
+    // Événements
+    pwdInput.addEventListener('input', refreshAll);
+    passphraseInput.addEventListener('input', refreshAll);
+
+    document.getElementById('toggle-visibility').addEventListener('click', () => {
+      pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
+    });
+
+    document.getElementById('clear-btn').addEventListener('click', () => {
+      pwdInput.value = '';
+      refreshAll();
+    });
+
+    document.getElementById('generate-btn').addEventListener('click', generateStrongPassword);
+
+    document.getElementById('copy-pwd-btn').addEventListener('click', () => {
+      if (!pwdInput.value) return showToast('Rien à copier.');
+      const temp = document.createElement('textarea');
+      temp.value = pwdInput.value;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+      showToast('Mot de passe copié.');
+    });
+
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-copy');
+        const text = document.getElementById(targetId)?.textContent || '';
+        const temp = document.createElement('textarea');
+        temp.value = text;
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+        showToast('Valeur copiée dans le presse-papiers.');
+      });
+    });
+
+    document.getElementById('decrypt-aes-btn').addEventListener('click', async () => {
+      if (!lastAesPayload) {
+        showToast('Aucun chiffrement AES actif.');
+        return;
+      }
+      try {
+        const plain = await decryptAesGcm(lastAesPayload, passphraseInput.value || 'CleSecrete-PassForge-2026');
+        document.getElementById('aes-decrypted-value').textContent = plain;
+        document.getElementById('aes-decrypted-box').classList.remove('hidden');
+        showToast('AES-256-GCM déchiffré avec succès.');
+      } catch {
+        showToast('Clé AES incorrecte ou données modifiées.');
+      }
+    });
+
+    document.getElementById('run-sim-btn').addEventListener('click', runSimulation);
+
+    // Initialisation
+    refreshAll();
+  </script>
+</body>
+</html>
